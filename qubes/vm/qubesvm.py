@@ -1541,10 +1541,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
                     mem_required=mem_required,
                 )
             except Exception as exc:
+                self._power_state = "Halted"
                 await qubes.utils.async_shield(
                     self.notify_failed_startup(exc=exc)
                 )
-                self._power_state = "Halted"
                 raise
 
             qmemman_client = None
@@ -1582,10 +1582,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
                 await self.storage.start()
 
             except Exception as exc:
+                self._power_state = "Halted"
                 await qubes.utils.async_shield(
                     self.notify_failed_startup(exc=exc)
                 )
-                self._power_state = "Halted"
                 if qmemman_client:
                     qmemman_client.close()
                 raise
@@ -1685,6 +1685,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
                 )
 
             except Exception as exc:  # pylint: disable=bare-except
+                self._power_state = "Halted"
                 await qubes.utils.async_shield(
                     self.notify_failed_startup(exc=exc)
                 )
@@ -1696,8 +1697,9 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
                 except qubes.exc.QubesVMNotStartedError:
                     pass
                 raise
+            finally:
+                self.startup_task = None
 
-        self.startup_task = None
         return self
 
     @asynccontextmanager

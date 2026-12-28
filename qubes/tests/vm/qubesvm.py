@@ -3741,6 +3741,65 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
             "domain-start-failed", reason="domeny \\u201ex\\u201d"
         )
 
+    def test_831_failed_netvm_start_resets_power_state(self):
+        """Failed netvm startup leaves dependent qubes Halted, not Transient."""
+        import contextlib
+
+        sys_net = self.get_vm()
+        sys_firewall = self.get_vm()
+        appvm = self.get_vm()
+
+        with contextlib.ExitStack() as stack:
+            for vm in (sys_net, sys_firewall):
+                stack.enter_context(
+                    unittest.mock.patch.object(
+                        type(vm),
+                        "provides_network",
+                        new_callable=unittest.mock.PropertyMock,
+                        return_value=True,
+                    )
+                )
+
+            sys_firewall.netvm = sys_net
+            appvm.netvm = sys_firewall
+
+            for vm in (sys_net, sys_firewall, appvm):
+                stack.enter_context(
+                    unittest.mock.patch.object(
+                        type(vm),
+                        "libvirt_domain",
+                        new_callable=unittest.mock.PropertyMock,
+                        return_value=None,
+                    )
+                )
+                vm.is_running = unittest.mock.Mock(return_value=False)
+                vm.devices = {
+                    "pci": unittest.mock.MagicMock(
+                        get_assigned_devices=unittest.mock.Mock(return_value=[])
+                    )
+                }
+                vm.storage = unittest.mock.AsyncMock()
+                vm.fire_event_async = unittest.mock.AsyncMock()
+                vm._ensure_shutdown_handled = unittest.mock.AsyncMock()
+
+            stack.enter_context(
+                unittest.mock.patch.object(
+                    sys_net,
+                    "start",
+                    new=unittest.mock.AsyncMock(
+                        side_effect=qubes.exc.QubesException("pci device missing")
+                    ),
+                )
+            )
+
+            async def _run():
+                with self.assertRaises(qubes.exc.QubesException):
+                    await appvm.start()
+                self.assertEqual(appvm.get_power_state(), "Halted")
+                self.assertEqual(sys_firewall.get_power_state(), "Halted")
+                self.assertEqual(sys_net.get_power_state(), "Halted")
+
+            self.loop.run_until_complete(_run())
     def test_850_lifecycle_change(self):
         """Simulate libvirt lifecycle changes with events."""
         self.loop.run_until_complete(self._test_850_lifecycle_change())
